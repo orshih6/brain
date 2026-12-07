@@ -257,9 +257,11 @@ broker gives it one read-only view of them, `bin/teeny pulse`
   store records no `interrupted` status, so a `skipped` run counts here),
   `streak` (the non-ok runs in a row ending at the newest, 0 when it was
   ok) and `last_error`, the newest non-ok run with its time, job, status
-  and the first line of its error text cut to 200 characters (null when
-  there was none). `{"error": "unreadable"}` when the cron store cannot be
-  read.
+  and the first line of its output cut to 200 characters (the core joins
+  a run's summary then its error, so with a summary this is the summary's
+  line), or null when there was none. Only wakes that finished between
+  `since` and `at` count. `{"error": "unreadable"}` when the cron store
+  cannot be read.
 
 The window, `since` to `at`, is one day unless the mind asks for up to seven. The call reads
 two local stores, reaches no hand, spends no cap, and leaves one ledger

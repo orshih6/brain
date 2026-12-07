@@ -119,6 +119,16 @@ class MindPulse(unittest.TestCase):
         self.runs = [run("1", 2, "error", "\n" + "a" * 300 + "\nsecond line\nthird")]
         self.assertEqual(pulse.pulse(1)["mind"]["last_error"]["first_line"], "a" * 200)
 
+    def test_an_output_with_a_summary_and_an_error_gives_its_first_line(self):
+        # the core joins a run's summary then its error into one output (core/src/cron/map.ts, runView)
+        self.runs = [run("1", 2, "error", "s0\nboom")]
+        self.assertEqual(pulse.pulse(1)["mind"]["last_error"]["first_line"], "s0")
+
+    def test_a_wake_that_finished_after_at_is_not_counted(self):
+        self.runs = [run("1", 2), run("1", -0.01, "error", "late")]
+        got = pulse.pulse(1)["mind"]
+        self.assertEqual((got["runs"], got["errors"], got["streak"], got["last_error"]), (1, 0, 0, None))
+
 
 if __name__ == "__main__":
     unittest.main()

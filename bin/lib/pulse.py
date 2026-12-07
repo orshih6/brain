@@ -146,25 +146,27 @@ def jobs(since: float, store: tuple[list[Json], list[Json]] | None = None) -> li
 
 
 def _first_line(text: Any) -> str:
-    """The first line of a run's error text, cut to 200 characters; "" when there is none."""
+    """The first line of a run's output, cut to 200 characters; "" when there is none. The core
+    gives a run's summary then its error as one `output` (core/src/cron/map.ts, `runView`), so with
+    a summary this is the summary's first line, not the error's."""
     lines = str(text or "").strip().splitlines()
     return lines[0].strip()[:200] if lines else ""
 
 
-def mind(since: float, days: int, store: tuple[list[Json], list[Json]] | None) -> Json:
+def mind(since: float, until: float, days: int, store: tuple[list[Json], list[Json]] | None) -> Json:
     """How the mind's own wakes (MIND_JOB and MIND_WAKES, left out of `jobs`)
-    ended since SINCE: runs, `error` runs, interrupted runs, the streak of
+    ended from SINCE to UNTIL (the pulse's `at`): runs, `error` runs, interrupted runs, the streak of
     non-ok runs ending at the newest, and the newest non-ok run.
     {"error": "unreadable"} when the core's store cannot be read."""
     if store is None:
         return {"error": "unreadable"}
     core_jobs, core_runs = store
-    lo = int(since * 1000)
+    lo, hi = int(since * 1000), int(until * 1000)
     names = {str(job["id"]): str(job.get("name") or "") for job in core_jobs}
     mine = sorted(((r, names[str(r.get("job_id"))]) for r in core_runs
                    if names.get(str(r.get("job_id"))) is not None
                    and (names[str(r.get("job_id"))] == MIND_JOB or names[str(r.get("job_id"))].startswith(MIND_WAKES))
-                   and isinstance(r.get("finished_ms"), (int, float)) and r["finished_ms"] >= lo),
+                   and isinstance(r.get("finished_ms"), (int, float)) and lo <= r["finished_ms"] <= hi),
                   key=lambda rn: (rn[0]["finished_ms"], rn[0].get("seq") or 0))
     # cron_store records ok, error, skipped and running; there is no `interrupted` status. A run still
     # running has no finished_ms and is not counted, so `interrupted` is every finished run whose status
@@ -360,7 +362,7 @@ def pulse(days: int = DEFAULT_DAYS) -> Json:
     out["audience"] = audience()
     if not out["audience"]:
         out["audience_unread"] = NO_AUDIENCE
-    out["mind"] = mind(since, days, store)
+    out["mind"] = mind(since, now, days, store)
     # A notes file the mind's own file_write destroyed (bin/lib/notes_keep.py):
     # which one, by how much, and its last full copy. Only while one is open.
     passes = inbox_passes(since)
