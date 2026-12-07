@@ -108,6 +108,27 @@ class MindPulse(unittest.TestCase):
         self.runs = [run("1", 2, "error", 1)]
         self.assertEqual(pulse.pulse(1)["mind"]["last_error"]["first_line"], "1")
 
+    def test_a_deleted_one_off_wake_still_counts_and_stays_out_of_jobs(self):
+        # a one-off `mind.once` that succeeded and was deleted after its run, and a deleted script job
+        JOBS.extend([{"id": "4", "name": "mind.once", "job_type": "agent", "expression": None, "enabled": True,
+                      "deleted": True},
+                     {"id": "5", "name": "teeny.gone", "job_type": "shell", "expression": None, "enabled": True,
+                      "deleted": True}])
+        self.addCleanup(JOBS.__delitem__, slice(3, None))
+        self.runs = [run("1", 3, "error", "boom"), run("4", 2, "ok", "done"), run("5", 1, "error", "x")]
+        got = pulse.pulse(1)
+        self.assertEqual((got["mind"]["runs"], got["mind"]["streak"]), (2, 0))
+        self.assertEqual([j["job"] for j in got["jobs"]], ["post"])
+        self.runs = [run("1", 3), run("4", 2, "error", "once broke")]
+        got = pulse.pulse(1)["mind"]
+        self.assertEqual((got["runs"], got["errors"], got["streak"]), (2, 1, 1))
+        self.assertEqual(got["last_error"]["job"], "mind.once")
+
+    def test_the_store_is_read_once_with_the_deleted_jobs(self):
+        pulse.pulse(1)
+        cron_store.jobs.assert_called_once_with(include_deleted=True)
+        cron_store.runs.assert_called_once_with()
+
     def test_an_unreadable_store(self):
         self.down = True
         got = pulse.pulse(1)

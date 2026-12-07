@@ -83,9 +83,11 @@ def _names(path: Path) -> set[str]:
 
 
 def _store() -> tuple[list[Json], list[Json]] | None:
-    """The core's cron jobs and runs, read once; None when they cannot be read."""
+    """The core's cron jobs and runs, read once; None when they cannot be read. The jobs keep the
+    deleted ones (`"deleted": true`, the sqlite store only) so `mind` can name a removed wake's runs;
+    `jobs` leaves them out."""
     try:
-        return cron_store.jobs(), cron_store.runs()
+        return cron_store.jobs(include_deleted=True), cron_store.runs()
     except cron_store.Unavailable:
         return None
 
@@ -98,6 +100,7 @@ def jobs(since: float, store: tuple[list[Json], list[Json]] | None = None) -> li
     if store is None:
         return None
     core_jobs, core_runs = store
+    core_jobs = [job for job in core_jobs if not job.get("deleted")]
     lo = int(since * 1000)
     last = cron_store.last_runs(core_runs)
     names = {job["id"]: job.get("name") for job in core_jobs}
@@ -156,7 +159,8 @@ def _first_line(text: Any) -> str:
 def mind(since: float, until: float, days: int, store: tuple[list[Json], list[Json]] | None) -> Json:
     """How the mind's own wakes (MIND_JOB and MIND_WAKES, left out of `jobs`)
     ended from SINCE to UNTIL (the pulse's `at`): runs, `error` runs, interrupted runs, the streak of
-    non-ok runs ending at the newest, and the newest non-ok run.
+    non-ok runs ending at the newest, and the newest non-ok run. A deleted wake's runs count while
+    STORE still names its job (the sqlite store keeps deleted jobs; the core's cron_list does not).
     {"error": "unreadable"} when the core's store cannot be read."""
     if store is None:
         return {"error": "unreadable"}

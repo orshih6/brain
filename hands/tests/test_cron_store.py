@@ -172,7 +172,8 @@ class AdapterTest(StoreCase):
         conn.close()
         os.environ.update(TEENY_CRON_BACKEND="sqlite", TEENY_STORAGE=str(db))
         self.assertEqual([j["id"] for j in cron_store.jobs()], ["live"])
-        self.assertEqual(sorted(j["id"] for j in cron_store.jobs(include_deleted=True)), ["gone", "live"])
+        self.assertEqual(sorted((j["id"], j.get("deleted")) for j in cron_store.jobs(include_deleted=True)),
+                         [("gone", True), ("live", None)])
 
     def test_bin_crons_prints_the_table_and_a_jobs_runs(self):
         self.jobs = [shell_job("j1", "teeny.heartbeat", "bin/heartbeat", "*/5 * * * *", "UTC", next_run="2026-11-27T10:05"),

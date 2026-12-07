@@ -260,7 +260,9 @@ broker gives it one read-only view of them, `bin/teeny pulse`
   and the first line of its output cut to 200 characters (the core joins
   a run's summary then its error, so with a summary this is the summary's
   line), or null when there was none. Only wakes that finished between
-  `since` and `at` count. `{"error": "unreadable"}` when the cron store
+  `since` and `at` count, a deleted wake's too while the store still
+  names its job (the sqlite store keeps deleted jobs; the core's
+  `cron_list` does not). `{"error": "unreadable"}` when the cron store
   cannot be read.
 
 The window, `since` to `at`, is one day unless the mind asks for up to seven. The call reads
