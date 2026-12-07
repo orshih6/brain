@@ -82,14 +82,22 @@ def _names(path: Path) -> set[str]:
         return set()
 
 
-def jobs(since: float) -> list[Json] | None:
-    """Every script and agent job of Teeny's but the mind's own wakes, with
-    its last run and its failures since SINCE. None when the core's store
-    cannot be read."""
+def _store() -> tuple[list[Json], list[Json]] | None:
+    """The core's cron jobs and runs, read once; None when they cannot be read."""
     try:
-        core_jobs, core_runs = cron_store.jobs(), cron_store.runs()
+        return cron_store.jobs(), cron_store.runs()
     except cron_store.Unavailable:
         return None
+
+
+def jobs(since: float, store: tuple[list[Json], list[Json]] | None = None) -> list[Json] | None:
+    """Every script and agent job of Teeny's but the mind's own wakes, with
+    its last run and its failures since SINCE. None when the core's store
+    cannot be read. STORE: the (jobs, runs) already read, else they are read here."""
+    store = store or _store()
+    if store is None:
+        return None
+    core_jobs, core_runs = store
     lo = int(since * 1000)
     last = cron_store.last_runs(core_runs)
     names = {job["id"]: job.get("name") for job in core_jobs}
@@ -135,6 +143,45 @@ def jobs(since: float) -> list[Json] | None:
             row["last_beat_failures"] = beats["last_failures"]
         out.append(row)
     return out
+
+
+def _first_line(text: Any) -> str:
+    """The first line of a run's error text, cut to 200 characters; "" when there is none."""
+    lines = str(text or "").strip().splitlines()
+    return lines[0].strip()[:200] if lines else ""
+
+
+def mind(since: float, days: int, store: tuple[list[Json], list[Json]] | None) -> Json:
+    """How the mind's own wakes (MIND_JOB and MIND_WAKES, left out of `jobs`)
+    ended since SINCE: runs, `error` runs, interrupted runs, the streak of
+    non-ok runs ending at the newest, and the newest non-ok run.
+    {"error": "unreadable"} when the core's store cannot be read."""
+    if store is None:
+        return {"error": "unreadable"}
+    core_jobs, core_runs = store
+    lo = int(since * 1000)
+    names = {str(job["id"]): str(job.get("name") or "") for job in core_jobs}
+    mine = sorted(((r, names[str(r.get("job_id"))]) for r in core_runs
+                   if names.get(str(r.get("job_id"))) is not None
+                   and (names[str(r.get("job_id"))] == MIND_JOB or names[str(r.get("job_id"))].startswith(MIND_WAKES))
+                   and isinstance(r.get("finished_ms"), (int, float)) and r["finished_ms"] >= lo),
+                  key=lambda rn: (rn[0]["finished_ms"], rn[0].get("seq") or 0))
+    # cron_store records ok, error, skipped and running; there is no `interrupted` status. A run still
+    # running has no finished_ms and is not counted, so `interrupted` is every finished run whose status
+    # is neither ok nor error (skipped, or anything else the core may answer).
+    errors = sum(1 for r, _ in mine if r.get("status") == "error")
+    interrupted = sum(1 for r, _ in mine if r.get("status") not in ("ok", "error"))
+    streak = 0
+    for r, _ in reversed(mine):
+        if r.get("status") == "ok":
+            break
+        streak += 1
+    last = next(((r, name) for r, name in reversed(mine) if r.get("status") != "ok"), None)
+    return {"window_hours": days * 24, "runs": len(mine), "errors": errors, "interrupted": interrupted,
+            "streak": streak,
+            "last_error": None if last is None else {
+                "at": _iso(last[0]["finished_ms"]), "job": last[1],
+                "status": last[0].get("status"), "first_line": _first_line(last[0].get("output"))}}
 
 
 def _tick_failures(since: float) -> Json:
@@ -288,7 +335,8 @@ def inbox_passes(since: float) -> Json | None:
 def pulse(days: int = DEFAULT_DAYS) -> Json:
     now = hand.now()
     since = now - days * 86400
-    listed = jobs(since)
+    store = _store()
+    listed = jobs(since, store) if store is not None else None
     failures = None if listed is None else {f"teeny.{j['job']}": j["failed"] + j.get("beats_failed", 0)
                                              for j in listed if j["failed"] or j.get("beats_failed")}
     acts = _act_failures(since)
@@ -312,6 +360,7 @@ def pulse(days: int = DEFAULT_DAYS) -> Json:
     out["audience"] = audience()
     if not out["audience"]:
         out["audience_unread"] = NO_AUDIENCE
+    out["mind"] = mind(since, days, store)
     # A notes file the mind's own file_write destroyed (bin/lib/notes_keep.py):
     # which one, by how much, and its last full copy. Only while one is open.
     passes = inbox_passes(since)
